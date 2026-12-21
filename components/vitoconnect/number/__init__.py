@@ -8,12 +8,13 @@ DEPENDENCIES = ["vitoconnect"]
 OPTOLINKNumber = vitoconnect_ns.class_("OPTOLINKNumber", number.Number)
 CONFIG_SCHEMA = number.number_schema(OPTOLINKNumber, unit_of_measurement=UNIT_CELSIUS, device_class=DEVICE_CLASS_TEMPERATURE).extend({
     cv.GenerateID(CONF_VITOCONNECT_ID): cv.use_id(VitoConnect),
-    cv.Required(CONF_ADDRESS): cv.All(cv.uint16_t, cv.one_of(0x2000, 0x2022)),
+    cv.Required(CONF_ADDRESS): cv.All(cv.uint16_t, cv.one_of(0x2000, 0x2022, 0x600C)),
     cv.Optional(CONF_UPDATE_INTERVAL, default="60s"): cv.positive_time_period_milliseconds,
 })
 
 async def to_code(config):
-    var = await number.new_number(config, min_value=10, max_value=30, step=1)
+    max_value = 60 if config[CONF_ADDRESS] == 0x600C else 30
+    var = await number.new_number(config, min_value=10, max_value=max_value, step=1)
     hub = await cg.get_variable(config[CONF_VITOCONNECT_ID])
     cg.add(var.set_parent(hub))
     cg.add(var.setAddress(config[CONF_ADDRESS]))

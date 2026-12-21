@@ -4,7 +4,7 @@
 
 namespace esphome {
 namespace vitoconnect {
-// Signed LE16 temperature in tenths of a degree; normal and party room setpoints.
+// Signed LE16 temperature in tenths of a degree; room and hot-water setpoints.
 class OPTOLINKNumber : public number::Number, public Datapoint {
  public:
   void set_parent(VitoConnect *parent) { parent_ = parent; }
