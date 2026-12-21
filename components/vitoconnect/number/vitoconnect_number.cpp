@@ -9,7 +9,7 @@ void OPTOLINKNumber::decode(uint8_t *data, uint8_t length, Datapoint *) {
   publish_state(raw / 10.0f);
 }
 void OPTOLINKNumber::control(float value) {
-  const float max_value = getAddress() == 0x600C ? 60.0f : 30.0f;
+  const float max_value = (getAddress() == 0x6000 || getAddress() == 0x600C) ? 60.0f : 30.0f;
   if (!std::isfinite(value) || value < 10 || value > max_value || value != std::round(value)) {
     ESP_LOGW("vitoconnect.number", "Invalid temperature setpoint");
     return;
