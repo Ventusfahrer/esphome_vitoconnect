@@ -253,6 +253,19 @@ int main() {
  writer.loop(); assert(transport->queue.size() == 1);
  transport->finish(true); // Failed readback: retain last confirmed value.
  assert(room.publications == 1 && room.state == 22);
+ room.setAddress(0x2006);
+ room.control(-3);
+ assert(transport->queue.size() == 1 && transport->queue[0].address == 0x2006);
+ assert(transport->payload == std::vector<uint8_t>({0xE2, 0xFF}));
+ transport->finish(true);
+ room.setAddress(0x2007);
+ room.control(0.3f);
+ assert(transport->queue.size() == 1 && transport->queue[0].address == 0x2007);
+ assert(transport->payload == std::vector<uint8_t>({0x03, 0x00}));
+ transport->finish(true);
+ room.control(3.6f);
+ assert(transport->queue.empty());
+ room.setAddress(0x2000);
  // Pausing cancels both reads and writes, rejects new work, and keeps RX/logs alive.
  test_now += 60000;
  room.control(21); writer.loop();
