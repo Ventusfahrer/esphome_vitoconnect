@@ -20,6 +20,7 @@ inline std::string format_heating_schedule_slot(const uint8_t *data) {
     if (data[2] == 0) mode = "Aus/Standby";
     if (data[2] == 1) mode = "Reduziert";
     if (data[2] == 2) mode = "Normal";
+    if (data[2] == 3) mode = "Festwert";
     char unknown[12];
     if (!mode) {
       std::snprintf(unknown, sizeof(unknown), "0x%02X", data[2]);
