@@ -10,7 +10,7 @@ inline bool valid_schedule_time(uint8_t value) {
     return value == 0xC0 || ((value >> 3) < 24 && (value & 7) < 6);
   }
 inline std::string format_heating_schedule_slot(const uint8_t *data) {
-    if (data[0] == 0 && data[1] == 0 && data[2] == 0) return {};
+    if (data[0] == 0 && data[1] == 0) return {};
     char buffer[48];
     if (!valid_schedule_time(data[0]) || !valid_schedule_time(data[1])) {
       std::snprintf(buffer, sizeof(buffer), "Rohwert %02X %02X %02X", data[0], data[1], data[2]);

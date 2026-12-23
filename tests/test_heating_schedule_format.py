@@ -18,6 +18,7 @@ int main() {
   const uint8_t second[] = {0x53, 0xC0, 0x02};
   const uint8_t reduced[] = {0x28, 0x41, 0x01};
   const uint8_t empty[] = {0, 0, 0};
+  const uint8_t empty_normal[] = {0, 0, 2};
   const uint8_t fixed[] = {0xB0, 0xC0, 0x03};
   const uint8_t unknown[] = {0x00, 0x53, 0x04};
   const uint8_t invalid[] = {0x07, 0x53, 0x02};
@@ -25,6 +26,7 @@ int main() {
   assert(format_heating_schedule_slot(second) == "10:30-24:00 Normal");
   assert(format_heating_schedule_slot(reduced) == "05:00-08:10 Reduziert");
   assert(format_heating_schedule_slot(empty).empty());
+  assert(format_heating_schedule_slot(empty_normal).empty());
   assert(format_heating_schedule_slot(fixed) == "22:00-24:00 Festwert");
   assert(format_heating_schedule_slot(unknown) == "00:00-10:30 0x04");
   assert(format_heating_schedule_slot(invalid) == "Rohwert 07 53 02");
