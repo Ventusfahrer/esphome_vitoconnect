@@ -26,6 +26,7 @@ class HeatingScheduleSlot : public Datapoint {
 
 class HeatingScheduleText : public text_sensor::TextSensor {
  public:
+  void set_warm_water(bool warm_water) { warm_water_ = warm_water; }
   void set_base_address(uint16_t address) {
     for (uint8_t i = 0; i < 8; ++i) slots_[i].init(this, i, address + i);
   }
@@ -33,7 +34,7 @@ class HeatingScheduleText : public text_sensor::TextSensor {
 
   void receive(uint8_t index, const uint8_t *data, uint8_t length) {
     if (index >= 8 || length != 3) return;
-    values_[index] = format_heating_schedule_slot(data);
+    values_[index] = format_heating_schedule_slot(data, warm_water_);
     received_ |= uint8_t(1u << index);
     if (received_ != 0xFF) return;
     std::string result;
@@ -47,6 +48,7 @@ class HeatingScheduleText : public text_sensor::TextSensor {
 
  protected:
   HeatingScheduleSlot slots_[8];
+  bool warm_water_{false};
   std::string values_[8];
   uint8_t received_{0};
 };

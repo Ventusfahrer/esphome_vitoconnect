@@ -9,7 +9,7 @@ namespace vitoconnect {
 inline bool valid_schedule_time(uint8_t value) {
     return value == 0xC0 || ((value >> 3) < 24 && (value & 7) < 6);
   }
-inline std::string format_heating_schedule_slot(const uint8_t *data) {
+inline std::string format_heating_schedule_slot(const uint8_t *data, bool warm_water = false) {
     if (data[0] == 0 && data[1] == 0) return {};
     char buffer[48];
     if (!valid_schedule_time(data[0]) || !valid_schedule_time(data[1])) {
@@ -17,10 +17,12 @@ inline std::string format_heating_schedule_slot(const uint8_t *data) {
       return buffer;
     }
     const char *mode = nullptr;
-    if (data[2] == 0) mode = "Aus/Standby";
-    if (data[2] == 1) mode = "Reduziert";
+    if (!warm_water && data[2] == 0) mode = "Aus/Standby";
+    if (!warm_water && data[2] == 1) mode = "Reduziert";
     if (data[2] == 2) mode = "Normal";
-    if (data[2] == 3) mode = "Festwert";
+    if (!warm_water && data[2] == 3) mode = "Festwert";
+    if (warm_water && data[2] == 1) mode = "Oben";
+    if (warm_water && data[2] == 3) mode = "Temp-2";
     char unknown[12];
     if (!mode) {
       std::snprintf(unknown, sizeof(unknown), "0x%02X", data[2]);
