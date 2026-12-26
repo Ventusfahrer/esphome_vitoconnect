@@ -1,0 +1,19 @@
+# Wemos D1 mini
+substitutions:
+  optolink_rx: GPIO3
+  optolink_tx: GPIO1
+
+packages:
+  pump: !include packages/7vwpumpe-common.yaml
+
+esp8266:
+  board: d1_mini
+
+# Kommunikationsanlauf wie in der bisherigen ESP8266-Konfiguration.
+vitoconnect:
+  start_paused: true
+  pause_on_timeout: true
+  recovery_delay: 120s
+
+esphome:
+  build_path: build/7vwpumpe

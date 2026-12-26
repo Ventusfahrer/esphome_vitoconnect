@@ -28,6 +28,14 @@ int main() {
   assert(format_heating_schedule_slot(empty).empty());
   assert(format_heating_schedule_slot(empty_normal).empty());
   assert(format_heating_schedule_slot(fixed) == "22:00-24:00 Festwert");
+  const uint8_t water[] = {0x70, 0xB0, 0x02};
+  const uint8_t water_top[] = {0x70, 0xB0, 0x01};
+  const uint8_t water_temp2[] = {0x70, 0xB0, 0x03};
+  const uint8_t water_unknown[] = {0x70, 0xB0, 0x04};
+  assert(format_heating_schedule_slot(water, true) == "14:00-22:00 Normal");
+  assert(format_heating_schedule_slot(water_top, true) == "14:00-22:00 Oben");
+  assert(format_heating_schedule_slot(water_temp2, true) == "14:00-22:00 Temp-2");
+  assert(format_heating_schedule_slot(water_unknown, true) == "14:00-22:00 0x04");
   assert(format_heating_schedule_slot(unknown) == "00:00-10:30 0x04");
   assert(format_heating_schedule_slot(invalid) == "Rohwert 07 53 02");
 }

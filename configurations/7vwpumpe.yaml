@@ -1,0 +1,15 @@
+# ESP32 DevKit V1
+substitutions:
+  optolink_rx: GPIO16
+  optolink_tx: GPIO17
+
+packages:
+  pump: !include packages/7vwpumpe-common.yaml
+
+esp32:
+  board: esp32doit-devkit-v1
+  framework:
+    type: esp-idf
+
+esphome:
+  build_path: build/7vwpumpe-esp32

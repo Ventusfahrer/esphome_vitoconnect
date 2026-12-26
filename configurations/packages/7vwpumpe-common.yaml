@@ -1,0 +1,1024 @@
+# Gemeinsame Anlagenkonfiguration für beide ESP-Plattformen.
+esphome:
+  name: 7vwpumpe
+  friendly_name: 7vWPumpe
+  # 64 Leseabfragen pro Zyklus; Komponentenstandard ist nur 48.
+  build_flags:
+    - -DVITOWIFI_MAX_QUEUE_LENGTH=80
+
+logger:
+  baud_rate: 0  # Serielle Schnittstelle freihalten
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret 7vwpumpe__api_encryption_key
+  # Nur Dienstag, genau eine Phase. Aufruf erforderlich, keine automatischen Schreibzugriffe.
+  actions:
+    - action: hk1_dienstag_zeitphase_setzen
+      variables:
+        phase: int
+        start_min: int
+        end_min: int
+        modus: int
+      then:
+        - lambda: |-
+            if (phase < 1 || phase > 8 || start_min < 0 || start_min >= 1440 ||
+                end_min <= start_min || end_min > 1440 ||
+                start_min % 10 != 0 || end_min % 10 != 0 ||
+                modus < 1 || modus > 3) {
+              ESP_LOGW("heizprogramm", "Ungueltige Phase, Zeit oder Betriebsart");
+              return;
+            }
+            auto encode_time = [](int minutes) -> uint8_t {
+              return uint8_t((minutes / 60) * 8 + (minutes % 60) / 10);
+            };
+            uint8_t data[3] = {encode_time(start_min), encode_time(end_min), uint8_t(modus)};
+            if (!id(vitoconnect_hub).write_datapoint(
+                    id(heizprogramm_hk1_dienstag).get_slot(phase - 1), data)) {
+              ESP_LOGW("heizprogramm", "Schreibauftrag konnte nicht eingereiht werden");
+            } else {
+              ESP_LOGI("heizprogramm", "Dienstag Phase %d: Schreibauftrag eingereiht, Ruecklesen abwarten", phase);
+            }
+
+ota:
+  - platform: esphome
+    encryption:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: 7vWPumpe Fallback Hotspot
+    password: !secret 7vwpumpe__wifi_hotspot_password
+
+captive_portal:
+
+external_components:
+  - source: github://Ventusfahrer/esphome_vitoconnect@7ab396b
+    refresh: 0s
+
+uart:
+  id: uart_vitoconnect
+  rx_pin: ${optolink_rx}
+  tx_pin: ${optolink_tx}
+  baud_rate: 4800
+  data_bits: 8
+  parity: EVEN
+  stop_bits: 2
+
+  debug:
+    direction: BOTH
+    dummy_receiver: false
+    after:
+      timeout: 50ms
+    sequence:
+      - lambda: |-
+          UARTDebug::log_hex(direction, bytes, ' ');
+
+vitoconnect:
+  id: vitoconnect_hub
+  uart_id: uart_vitoconnect
+  protocol: P300
+  update_interval: 30s
+
+
+sensor:
+  # 0x00 = aus, 0x02 = einmalige Warmwasserbereitung angefordert.
+  - platform: vitoconnect
+    id: einmalige_ww_bereitung_status
+    name: "Einmalige Warmwasserbereitung Rohwert"
+    internal: true
+    address: 0xB020
+    length: 1
+    update_interval: 10s
+
+  # Bisheriger Test bleibt erhalten
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Außentemperatur"
+    address: 0x01C1
+    length: 3
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  # Gruppe 3: Bereits beobachtete Verdichterlaufzeit, Sekunden → Stunden.
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Betriebsstunden Verdichter"
+    device_class: duration
+    state_class: total_increasing
+    address: 0x0580
+    length: 4
+    unit_of_measurement: "h"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.000277777778
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Vorlauf Sekundär"
+    id: sekundaer_vorlauf
+    address: 0x01C5
+    length: 3
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Rücklauf Sekundär"
+    id: sekundaer_ruecklauf
+    address: 0x01C6
+    length: 3
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Warmwasser Oben"
+    address: 0x01CD
+    length: 3
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Warmwasser Unten Diagnose"
+    address: 0x01CE
+    length: 3
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Anlagenvorlauf"
+    address: 0x01CA
+    length: 3
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  # Gruppe 3: Neue LE32-Zähler; Zuordnung an dieser Anlage noch unvalidiert.
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Verdichterstarts"
+    address: 0x0500
+    length: 4
+    icon: mdi:counter
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Betriebsstunden Sekundärpumpe"
+    address: 0x0584
+    length: 4
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.000277777778
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Betriebsstunden Heizkreispumpe HK1"
+    address: 0x058D
+    length: 4
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.000277777778
+
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Betriebsstunden Heizstab Stufe 1"
+    address: 0x0588
+    length: 4
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.000277777778
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Betriebsstunden Heizstab Stufe 2"
+    address: 0x0589
+    length: 4
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.000277777778
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Starts Heizkreispumpe HK1"
+    address: 0x050D
+    length: 4
+    icon: mdi:counter
+    state_class: total_increasing
+    accuracy_decimals: 0
+
+  # Gruppe 3: Belastungsklassen, Kandidaten als unsigned LE16 in Stunden.
+  # Die Komponente liefert signed LE16; negative Werte unten zurückwandeln.
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Laufzeit Verdichter Belastungsklasse 1"
+    address: 0x1620
+    length: 2
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 0
+    filters:
+      - lambda: |-
+          return x < 0.0f ? x + 65536.0f : x;
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Laufzeit Verdichter Belastungsklasse 2"
+    address: 0x1622
+    length: 2
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 0
+    filters:
+      - lambda: |-
+          return x < 0.0f ? x + 65536.0f : x;
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Laufzeit Verdichter Belastungsklasse 3"
+    address: 0x1624
+    length: 2
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 0
+    filters:
+      - lambda: |-
+          return x < 0.0f ? x + 65536.0f : x;
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Laufzeit Verdichter Belastungsklasse 4"
+    address: 0x1626
+    length: 2
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 0
+    filters:
+      - lambda: |-
+          return x < 0.0f ? x + 65536.0f : x;
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Laufzeit Verdichter Belastungsklasse 5"
+    address: 0x1628
+    length: 2
+    unit_of_measurement: "h"
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 0
+    filters:
+      - lambda: |-
+          return x < 0.0f ? x + 65536.0f : x;
+
+  # Gruppe 1: Kandidaten; an dieser Anlage noch nicht validiert.
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Gedämpfte Außentemperatur"
+    address: 0x160D
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Vorlauf-Solltemperatur HK1"
+    address: 0x1800
+    length: 2
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Anlagenvorlauf-Solltemperatur"
+    address: 0x1804
+    length: 2
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  # Gruppe 4: Nur lesend; Zuordnungen an dieser Anlage noch unvalidiert.
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Warmwasser Isttemperatur"
+    address: 0x010D
+    length: 2
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  # Hysterese der WW-Nacherwärmung durch die Wärmepumpe, in Kelvin.
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Hysterese WW-Temperatur Wärmepumpe"
+    address: 0x6007
+    length: 2
+    unit_of_measurement: "K"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5s
+    name: "Raum-Solltemperatur HK1"
+    address: 0xA406
+    length: 2
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.01
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Raum-Reduzierttemperatur HK1"
+    address: 0x2001
+    length: 2
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  # WW-Diagnose bleibt bis zur gesonderten Untersuchung erhalten.
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Diagnose WW Schaltzeit Mo 1 Rohwert"
+    address: 0x92E0
+    length: 3
+    entity_category: diagnostic
+    accuracy_decimals: 0
+
+  # Gruppe 5: Kältekreis und Modulation; Zuordnungen noch unvalidiert.
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Primärquelle Vorlauftemperatur"
+    address: 0xB400
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Primärquelle Rücklauftemperatur"
+    address: 0xB401
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Kältekreis Sekundär-Vorlauftemperatur"
+    address: 0xB402
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Kältekreis Sekundär-Rücklauftemperatur"
+    address: 0xB403
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Flüssiggastemperatur"
+    address: 0xB404
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Verdampfungstemperatur"
+    address: 0xB407
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Kondensationstemperatur"
+    address: 0xB408
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Sauggastemperatur"
+    address: 0xB409
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Heißgastemperatur"
+    address: 0xB40A
+    length: 3
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Überhitzung Soll"
+    address: 0xB40B
+    length: 3
+    unit_of_measurement: "K"
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Überhitzung Ist"
+    address: 0xB40C
+    length: 3
+    unit_of_measurement: "K"
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Sauggasdruck"
+    address: 0xB410
+    length: 3
+    unit_of_measurement: "bar"
+    device_class: pressure
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Heißgasdruck"
+    address: 0xB411
+    length: 3
+    unit_of_measurement: "bar"
+    device_class: pressure
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Lüfteransteuerung Primärquelle"
+    address: 0xB420
+    length: 2
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    # Quelle: unsigned LE16; signed Dekodierung zurückwandeln.
+    filters:
+      - lambda: |-
+          return x < 0.0f ? x + 65536.0f : x;
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Ansteuerung Sekundärpumpe"
+    address: 0xB421
+    length: 2
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    # Quelle: unsigned LE16; signed Dekodierung zurückwandeln.
+    filters:
+      - lambda: |-
+          return x < 0.0f ? x + 65536.0f : x;
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Verdichtermodulation"
+    address: 0xB423
+    length: 2
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    # Quelle: zwei Bytes lesen, nur Byte 0 verwenden (kein Faktor 0,5).
+    filters:
+      - lambda: |-
+          return static_cast<uint16_t>(static_cast<int16_t>(x)) & 0xFF;
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Öffnung Expansionsventil"
+    address: 0xB424
+    length: 2
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    # Quelle: zwei Bytes lesen, nur Byte 0 verwenden (kein Faktor 0,5).
+    filters:
+      - lambda: |-
+          return static_cast<uint16_t>(static_cast<int16_t>(x)) & 0xFF;
+
+  # Gruppe 6: Leistung und Energiebilanzen; an dieser Anlage unvalidiert.
+  # Reglerwerte, kein externer Strom-/Wärmemengenzähler.
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Heizleistung Verdichter 1"
+    address: 0x16A0
+    length: 4
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Kühlleistung Verdichter 1"
+    address: 0x16A2
+    length: 4
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: vitoconnect
+    update_interval: 30s
+    name: "Elektrische Leistungsaufnahme Verdichter 1"
+    address: 0x16A4
+    length: 4
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Thermische Energie Heizen"
+    address: 0x1640
+    length: 4
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Thermische Energie Warmwasser"
+    address: 0x1650
+    length: 4
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Thermische Energie Kühlen"
+    address: 0x1645
+    length: 4
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Elektrische Energie Heizen"
+    address: 0x1660
+    length: 4
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Elektrische Energie Warmwasser"
+    address: 0x1670
+    length: 4
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Elektrische Energie Kühlen"
+    address: 0x1665
+    length: 4
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Arbeitszahl Gesamt Regler"
+    address: 0x1680
+    length: 1
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Arbeitszahl Wärmepumpe Regler"
+    address: 0x1681
+    length: 1
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Arbeitszahl Warmwasser Regler"
+    address: 0x1682
+    length: 1
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: vitoconnect
+    update_interval: 5min
+    name: "Arbeitszahl Kühlen Regler"
+    address: 0x1683
+    length: 1
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  # Rein berechnet, keine zusätzliche Optolink-Abfrage.
+  - platform: template
+    name: "Temperaturspreizung Sekundärkreis"
+    unit_of_measurement: "K"
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 30s
+    lambda: |-
+      if (!id(sekundaer_vorlauf).has_state() ||
+          !id(sekundaer_ruecklauf).has_state()) {
+        return NAN;
+      }
+      return id(sekundaer_vorlauf).state - id(sekundaer_ruecklauf).state;
+
+  # Gruppe 2: Statuscodes ohne Skalierung; Betriebsart durch Umschalttest bestätigt.
+  - platform: vitoconnect
+    update_interval: 10s
+    name: "Umschaltventil Heizen und Warmwasser Rohwert"
+    address: 0x0494
+    length: 1
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+  - platform: vitoconnect
+    update_interval: 10s
+    name: "Betriebsart HK1 Rohwert"
+    id: betriebsart_hk1_rohwert
+    address: 0xB000
+    length: 1
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    on_value:
+      then:
+        - lambda: |-
+            if (x == 0.0f) {
+              id(betriebsart_hk1_text).publish_state("Aus");
+            } else if (x == 1.0f) {
+              id(betriebsart_hk1_text).publish_state("Nur Warmwasser");
+            } else if (x == 2.0f) {
+              id(betriebsart_hk1_text).publish_state("Heizung + Warmwasser");
+            } else if (x == 66.0f) {
+              id(betriebsart_hk1_text).publish_state("Heizung + Warmwasser, Party aktiv");
+            } else if (x == 130.0f) {
+              id(betriebsart_hk1_text).publish_state("Heizung + Warmwasser, Sparbetrieb aktiv");
+            } else {
+              id(betriebsart_hk1_text).publish_state("Unbekannt");
+            }
+
+# Wird direkt bei Empfang des Rohwerts aktualisiert, ohne weitere Geräteabfrage.
+text_sensor:
+  - platform: vitoconnect
+    name: "Heizprogramm HK1 Montag"
+    address: 0x9200
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "Heizprogramm HK1 Dienstag"
+    id: heizprogramm_hk1_dienstag
+    address: 0x9208
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "Heizprogramm HK1 Mittwoch"
+    address: 0x9210
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "Heizprogramm HK1 Donnerstag"
+    address: 0x9218
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "Heizprogramm HK1 Freitag"
+    address: 0x9220
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "Heizprogramm HK1 Samstag"
+    address: 0x9228
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "Heizprogramm HK1 Sonntag"
+    address: 0x9230
+    update_interval: 15s
+  # WW-Adressen und Moduszuordnung am Bedienteil abgleichen.
+  - platform: vitoconnect
+    name: "WW-Zeitprogramm Montag"
+    address: 0x92E0
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "WW-Zeitprogramm Dienstag"
+    address: 0x92E8
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "WW-Zeitprogramm Mittwoch"
+    address: 0x92F0
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "WW-Zeitprogramm Donnerstag"
+    address: 0x92F8
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "WW-Zeitprogramm Freitag"
+    address: 0x9300
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "WW-Zeitprogramm Samstag"
+    address: 0x9308
+    update_interval: 15s
+  - platform: vitoconnect
+    name: "WW-Zeitprogramm Sonntag"
+    address: 0x9310
+    update_interval: 15s
+  - platform: template
+    name: "Betriebsart HK1"
+    id: betriebsart_hk1_text
+    icon: mdi:hvac
+    update_interval: never
+
+binary_sensor:
+  - platform: template
+    name: "Einmalige Warmwasserbereitung angefordert"
+    icon: mdi:water-boiler
+    lambda: |-
+      if (!id(einmalige_ww_bereitung_status).has_state()) return {};
+      const float status = id(einmalige_ww_bereitung_status).state;
+      if (status != 0 && status != 2) return {};
+      return status == 2;
+
+  # Gruppe 2: 1-Byte-Status; 0 = aus, jeder andere Wert = ein.
+  # Neue Adressen und Zuordnungen müssen an dieser Anlage validiert werden.
+  - platform: vitoconnect
+    update_interval: 10s
+    name: "Verdichter läuft"
+    address: 0x0480  # Ersatzkandidat; 0x0400 lieferte P300-Fehler
+
+  - platform: vitoconnect
+    update_interval: 10s
+    name: "Heizkreispumpe HK1"
+    address: 0x048D
+
+  - platform: vitoconnect
+    update_interval: 10s
+    name: "Sekundärpumpe läuft"
+    address: 0x0484
+
+
+  - platform: vitoconnect
+    update_interval: 10s
+    name: "Heizstab Stufe 1"
+    address: 0x0488
+
+  - platform: vitoconnect
+    update_interval: 10s
+    name: "Heizstab Stufe 2"
+    address: 0x0489
+
+# Gibt gespeicherte Antwortstatistik aus, ohne zusätzliche Optolink-Abfrage.
+button:
+  - platform: template
+    name: "Einmalige Warmwasserbereitung starten"
+    icon: mdi:water-boiler
+    on_press:
+      - lambda: |-
+          uint8_t value = 0x02;
+          if (!id(vitoconnect_hub).write_datapoint(id(einmalige_ww_bereitung_status), &value)) {
+            ESP_LOGW("warmwasser", "Startbefehl konnte nicht eingereiht werden");
+          }
+
+  - platform: template
+    name: "Sensorprüfung ausgeben"
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          id(vitoconnect_hub).print_sensor_report();
+
+# 0x42 wurde beim Einschalten am Regler gelesen, 0x02 nach dem Ausschalten.
+# Schreibverhalten noch am Gerät zu prüfen. Nur die bestätigte Basisbetriebsart zulassen.
+switch:
+  - platform: template
+    name: "Partybetrieb HK1"
+    icon: mdi:party-popper
+    lambda: |-
+      if (!id(betriebsart_hk1_rohwert).has_state()) return {};
+      const float value = id(betriebsart_hk1_rohwert).state;
+      if (value == 2.0f || value == 130.0f) return false;
+      if (value == 66.0f) return true;
+      return {};
+    turn_on_action:
+      - lambda: |-
+          if (!id(betriebsart_hk1_rohwert).has_state() ||
+              (id(betriebsart_hk1_rohwert).state != 2.0f &&
+               id(betriebsart_hk1_rohwert).state != 130.0f)) {
+            ESP_LOGW("party", "Einschalten nur bei Rohwert 0x02 oder 0x82 möglich");
+            return;
+          }
+          uint8_t value = 0x42;
+          if (!id(vitoconnect_hub).write_datapoint(id(betriebsart_hk1_rohwert), &value))
+            ESP_LOGW("party", "Schreibbefehl konnte nicht eingereiht werden");
+    turn_off_action:
+      - lambda: |-
+          if (!id(betriebsart_hk1_rohwert).has_state() ||
+              id(betriebsart_hk1_rohwert).state != 66.0f) {
+            ESP_LOGW("party", "Ausschalten nur bei Rohwert 0x42 möglich");
+            return;
+          }
+          uint8_t value = 0x02;
+          if (!id(vitoconnect_hub).write_datapoint(id(betriebsart_hk1_rohwert), &value))
+            ESP_LOGW("party", "Schreibbefehl konnte nicht eingereiht werden");
+
+  # Sparbetrieb am Regler: 0x02 → 0x82 → 0x02.
+  - platform: template
+    name: "Sparbetrieb HK1"
+    icon: mdi:leaf
+    lambda: |-
+      if (!id(betriebsart_hk1_rohwert).has_state()) return {};
+      const float value = id(betriebsart_hk1_rohwert).state;
+      if (value == 2.0f || value == 66.0f) return false;
+      if (value == 130.0f) return true;
+      return {};
+    turn_on_action:
+      - lambda: |-
+          if (!id(betriebsart_hk1_rohwert).has_state() ||
+              id(betriebsart_hk1_rohwert).state != 2.0f) {
+            ESP_LOGW("sparbetrieb", "Einschalten nur bei Rohwert 0x02 möglich");
+            return;
+          }
+          uint8_t value = 0x82;
+          if (!id(vitoconnect_hub).write_datapoint(id(betriebsart_hk1_rohwert), &value))
+            ESP_LOGW("sparbetrieb", "Schreibbefehl konnte nicht eingereiht werden");
+    turn_off_action:
+      - lambda: |-
+          if (!id(betriebsart_hk1_rohwert).has_state() ||
+              id(betriebsart_hk1_rohwert).state != 130.0f) {
+            ESP_LOGW("sparbetrieb", "Ausschalten nur bei Rohwert 0x82 möglich");
+            return;
+          }
+          uint8_t value = 0x02;
+          if (!id(vitoconnect_hub).write_datapoint(id(betriebsart_hk1_rohwert), &value))
+            ESP_LOGW("sparbetrieb", "Schreibbefehl konnte nicht eingereiht werden");
+
+# Normalbetrieb HK1; A406 bleibt der gelesene aktuell wirksame Sollwert.
+number:
+  - platform: vitoconnect
+    name: "Raum-Normaltemperatur HK1"
+    address: 0x2000
+    update_interval: 60s
+    mode: box
+  - platform: vitoconnect
+    name: "Raum-Partytemperatur HK1"
+    address: 0x2022
+    update_interval: 60s
+    mode: box
+  - platform: vitoconnect
+    name: "Warmwasser-Solltemperatur 2"
+    address: 0x600C
+    update_interval: 60s
+    mode: box
+  - platform: vitoconnect
+    name: "Warmwasser-Solltemperatur"
+    address: 0x6000
+    update_interval: 60s
+    mode: box
+  - platform: vitoconnect
+    name: "Heizkurve HK1 Niveau"
+    address: 0x2006
+    update_interval: 60s
+    mode: box
+    unit_of_measurement: "K"
+    device_class: ""
+  - platform: vitoconnect
+    name: "Heizkurve HK1 Neigung"
+    address: 0x2007
+    update_interval: 60s
+    mode: box
+    unit_of_measurement: ""
+    device_class: ""
