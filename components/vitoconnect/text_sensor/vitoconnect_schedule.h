@@ -43,13 +43,17 @@ class HeatingScheduleText : public text_sensor::TextSensor {
       if (!result.empty()) result += "; ";
       result += value;
     }
-    publish_state(result.empty() ? std::string("Keine Zeitphase") : result);
+    if (result.empty()) result = "Keine Zeitphase";
+    if (result == last_published_) return;
+    last_published_ = result;
+    publish_state(result);
   }
 
  protected:
   HeatingScheduleSlot slots_[8];
   bool warm_water_{false};
   std::string values_[8];
+  std::string last_published_;
   uint8_t received_{0};
 };
 
