@@ -55,7 +55,7 @@ wifi:
 captive_portal:
 
 external_components:
-  - source: github://Ventusfahrer/esphome_vitoconnect@7ab396beef518186dcc921f19a89b1dd8f34467d
+  - source: github://Ventusfahrer/esphome_vitoconnect@71dc22950cb0c05677e4a14f77633dcc965533b6
     refresh: 0s
 
 uart:
